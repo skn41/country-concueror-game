@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101820">
+  <meta name="description" content="Conquer a stylized world with friends or rule-based AI. Free private rooms, no accounts, no AI subscription.">
+  <title>WORLD CONQUEROR | Friends &amp; AI</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/game.js" defer></script>
+</head>
+<body>
+  <noscript><p class="notice">Enable JavaScript to play WORLD CONQUEROR.</p></noscript>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <main>
+    <section id="home" class="screen">
+      <div class="home-shell">
+        <div class="eyebrow">40 territories. One world. Your command.</div>
+        <h1>WORLD<br><span>CONQUEROR</span></h1>
+        <p class="tag">Build your army. Outthink your rivals. Play solo or share a room with friends.</p>
+        <div class="identity panel">
+          <div><label for="commanderName">Commander name</label><input id="commanderName" maxlength="24" value="Commander" autocomplete="nickname"></div>
+          <div><label for="homeCountry">Starting country</label><select id="homeCountry"><option value="">Choose for me</option></select></div>
+          <div><label for="homeDifficulty">AI difficulty</label><select id="homeDifficulty"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></div>
+        </div>
+        <div class="mode-grid">
+          <article class="mode-card panel">
+            <div class="card-index">01 / SOLO CAMPAIGN</div><h2>You against the world.</h2>
+            <p>Face active AI commanders who expand, build, train, defend, and attack.</p>
+            <label for="soloBots">AI opponents</label><select id="soloBots"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select>
+            <button id="playSolo" class="primary wide" disabled>Play solo</button>
+          </article>
+          <article class="mode-card panel">
+            <div class="card-index">02 / PLAY WITH FRIENDS</div><h2>Your friends. Your rivals.</h2>
+            <p>Create a room, share its invite link, and add AI to fill the battlefield.</p>
+            <div class="two-fields"><div><label for="roomName">Room name</label><input id="roomName" maxlength="40" value="World conquest"></div><div><label for="partyBots">AI players</label><select id="partyBots"><option>0</option><option selected>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></div></div>
+            <button id="createRoom" class="wide" disabled>Create friend room</button>
+          </article>
+        </div>
+        <form id="joinForm" class="join-bar panel">
+          <div><label for="joinCode">Have an invite? Enter the 8-character room code.</label><input id="joinCode" maxlength="8" placeholder="ROOM CODE" autocapitalize="characters" autocomplete="off" spellcheck="false" required></div>
+          <button id="joinRoom" class="primary" type="submit" disabled>Join room</button>
+        </form>
+        <div class="home-foot"><button id="homeHelp" class="link-button">How to play</button><span>No account or paid AI API. Up to 8 human + AI commanders.</span></div>
+        <p id="bootStatus" class="notice" role="status">Connecting to the game server...</p>
+        <button id="retryBoot" hidden>Reconnect to server</button>
+        <p class="fineprint">Matches are temporary. Free-server restarts erase rooms. Keep this browser tab to reconnect to your commander.</p>
+      </div>
+    </section>
+
+    <section id="lobby" class="screen" hidden>
+      <div class="lobby-shell panel">
+        <div class="eyebrow">WAR ROOM</div><h2 id="lobbyTitle">World conquest</h2>
+        <div class="room-heading"><span>Room <strong id="lobbyCode"></strong></span><button id="copyLobbyInvite">Copy invite link</button></div>
+        <p class="muted">Invite friends before starting. New commanders cannot join a match already in progress.</p>
+        <div id="lobbyMembers" class="members"></div>
+        <div class="two-fields">
+          <div><label for="lobbyCountry">Your starting country</label><select id="lobbyCountry"></select></div>
+          <div><label for="lobbyDifficulty">AI difficulty</label><select id="lobbyDifficulty"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></div>
+        </div>
+        <div class="button-row"><button id="addBot">Add AI player</button><button id="startMatch" class="primary">Start match</button><button id="leaveLobby" class="danger">Leave room</button></div>
+        <p id="lobbyHint" class="hint"></p><p id="lobbyConnection" class="connection"></p>
+      </div>
+    </section>
+
+    <section id="game" hidden>
+      <header class="topbar">
+        <div><div class="brand">WORLD CONQUEROR</div><div id="matchLabel" class="hint"></div></div>
+        <div class="stats"><div class="stat">Reserve <b id="armyStat">0</b></div><div class="stat">Land <b id="landStat">0 / 40</b></div><div class="stat">Income / 3s <b id="incomeStat">0</b></div><div class="stat">Power <b id="powerStat">1x</b></div></div>
+        <div class="button-row compact"><button id="copyGameInvite">Room code</button><button id="leaveGame" class="danger">Leave</button></div>
+      </header>
+      <div id="gameBanner" class="notice" role="status" hidden></div>
+      <div class="layout">
+        <div class="battlefield">
+          <div class="map-heading"><span>THE WORLD THEATER</span><span id="tickLabel">Tick 0</span></div>
+          <div class="mapwrap"><canvas id="world" width="1000" height="600" aria-label="World map: select a territory by clicking, or use the territory list below." role="img"></canvas></div>
+          <div class="map-controls"><div><label for="territorySelect">Select territory</label><select id="territorySelect"></select></div><button id="homeTerritory">My territories</button><button id="gameHelp">How to play</button><button id="rematch" class="primary" hidden>Play again</button></div>
+          <p class="hint">Yellow = neutral. Your color is shown beside your name. This is the original stylized 40-dot map, not a geographic border map.</p>
+          <div class="bottom-grid"><section class="panel"><h3>Commanders</h3><div id="scoreboard"></div></section><section class="panel"><h3>Field reports</h3><div id="log" class="log" aria-label="Recent game events"></div></section></div>
+          <p id="gameConnection" class="connection"></p>
+        </div>
+        <aside class="side panel">
+          <div class="eyebrow">TERRITORY COMMAND</div><div id="selectedInfo" class="selected-info">Select a territory on the map.</div>
+          <label for="armyInput">Soldiers to send or withdraw</label><input id="armyInput" type="number" min="1" max="10000000" step="1" value="100" inputmode="numeric">
+          <div class="button-row"><button id="attack" class="primary grow">Attack</button><button id="withdraw">Withdraw</button></div>
+          <p class="hint">Reserves are shared across your empire. Garrison soldiers defend their own territory.</p>
+          <h3>Build &amp; train</h3><p class="hint">Select your own territory to build. Costs come from reserves. One of each building per territory.</p>
+          <div id="buildings" class="buildings"></div>
+          <button id="upgrade" class="wide">Upgrade army base</button>
+          <h3>Missile command</h3><div class="button-row"><button id="bomb" class="grow">Bomb / 300</button><button id="nuclear" class="grow">Nuclear / 800</button></div>
+          <p id="missileHint" class="hint">Requires a launcher. Bombs weaken garrisons; soldiers capture territory.</p>
+          <div class="safety-note">Closing the tab does not surrender. Leaving this room does. Your army remains vulnerable while friends are playing.</div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="helpDialog">
+    <div class="dialog-heading"><h2>Commander briefing</h2><button id="closeHelp" aria-label="Close briefing">Close</button></div>
+    <p><b>Win:</b> eliminate every other commander by capturing their last territory. Matches are free-for-all, including the AI.</p>
+    <p><b>Start:</b> choose a country before the match. You begin with 900 reserve soldiers and a 100-soldier garrison. Neutral territories have 40 defenders.</p>
+    <p><b>Capture:</b> select an enemy or neutral dot, enter soldiers, and press Attack. Attack power must be greater than the defense. Survivors become the new garrison. You may attack anywhere on this abstract map.</p>
+    <p><b>Defend:</b> select your territory and Reinforce it. Withdraw returns soldiers to your reserves but must leave at least one defender.</p>
+    <p><b>Grow:</b> every 3 seconds each territory generates 20 reserve soldiers. Training adds 100; a city adds 25; a factory adds 50; a port adds 15. Captured buildings belong to the new owner.</p>
+    <p><b>Build:</b> training 150, base 300, city 250, factory 350, port 200, warship 400, launcher 500. Warships require a local port and add 0.1 to attack power each, up to five.</p>
+    <p><b>Upgrade:</b> own a base, then buy levels 1-5 for 250, 500, 750, 1,000, and 1,250 reserves. Attack multipliers are 2, 4, 6, 8, and 10 while you still own a base.</p>
+    <p><b>Missiles:</b> a bomb costs 300 and removes up to 200 defenders within 40 map pixels. A nuclear strike costs 800 and removes up to 600 within 90 pixels. Friendly territories are spared. Launchers have a shared 15-second cooldown. These attacks do not capture land.</p>
+    <p><b>Friends:</b> the host shares a link or room code, adds AI, and starts after everyone joins. There are eight total slots. Host controls transfer when the host leaves, or after a minute offline while another person stays connected.</p>
+    <p><b>AI:</b> rule-based opponents use the same income and costs as you. Easy AI acts every second tick; normal and hard act every tick. Hard AI attacks rivals more aggressively and buys higher upgrades.</p>
+    <p><b>Reconnect:</b> refresh this same tab to resume. Do not share your browser storage; share only the invite link. Rooms pause on return after more than 30 seconds without human requests, expire after 6 hours unused, and are lost on server restarts. No saved campaigns.</p>
+  </dialog>
+</body>
+</html> 
