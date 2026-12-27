@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: world-conqueror
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: node --check server.mjs && node --check engine.mjs && node --check static/game.js
+    startCommand: node server.mjs
+    healthCheckPath: /health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production

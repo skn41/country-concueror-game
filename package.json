@@ -1,0 +1,13 @@
+{
+  "name": "world-conqueror-online",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A single-server strategy game with friend rooms and free rule-based AI.",
+  "engines": { "node": ">=22.0.0 <23.0.0" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "node --check server.mjs && node --check engine.mjs && node --check static/game.js"
+  }
+}
