@@ -66,10 +66,11 @@ function finishCheck(room) {
     log(room, alive.length ? `${alive[0].name} wins the world!` : 'The match ended without a winner.');
   }
 }
-function attack(room, player, territoryId, amount) {
+function attack(room, player, territoryId, amount, now) {
   alivePlayer(room, player);
   const t = target(room, territoryId);
   check(t.owner !== player.id, 'Use Reinforce for your own territory.');
+  check(now >= room.captureReadyAt, `A territory was just occupied. You can attack again in ${Math.ceil((room.captureReadyAt - now) / 1000)} seconds.`);
   integer(amount, 1, MAX_ARMY, 'Soldiers');
   check(amount <= player.army, 'You cannot send more soldiers than you have in reserve.');
   const power = strength(room, player), damage = Math.floor(amount * power), defense = t.army;
@@ -77,6 +78,7 @@ function attack(room, player, territoryId, amount) {
   if (damage > defense) {
     t.owner = player.id;
     t.army = Math.max(1, amount - Math.ceil(defense / power));
+    room.captureReadyAt = now + 2000;
     log(room, `${player.name} captured ${t.name} with ${t.army} survivors.`);
   } else {
     t.army -= damage;
@@ -120,15 +122,17 @@ function missile(room, player, territoryId, nuclear, now) {
   check(typeof nuclear === 'boolean', 'Choose a bomb type.');
   check(structures(room, player).missile > 0, 'Build a missile launcher first.');
   check(now >= player.missileReadyAt, 'Your launcher is cooling down.');
-  const t = target(room, territoryId), radius = nuclear ? 90 : 40, damage = nuclear ? 600 : 200;
-  const hit = room.territories.filter(x => x.owner !== player.id && Math.hypot(x.x - t.x, x.y - t.y) <= radius);
-  check(hit.length > 0, 'No opposing or neutral territories are in range.');
+  const t = target(room, territoryId);
+  check(t.owner !== null && t.owner !== player.id, 'Choose an occupied enemy territory to neutralize.');
   spend(player, nuclear ? 800 : 300);
-  for (const x of hit) x.army = Math.max(0, x.army - damage);
+  const formerOwner = room.players.find(p => p.id === t.owner);
+  t.owner = null;
+  t.army = 0;
   player.missileReadyAt = now + 15_000;
-  log(room, `${player.name} launched a ${nuclear ? 'nuclear strike' : 'bomb'}: ${hit.length} garrisons damaged. Troops must capture the land.`);
+  log(room, `${player.name} launched a ${nuclear ? 'nuclear strike' : 'bomb'} on ${t.name}; it is now neutral and can be claimed.`);
+  if (formerOwner) finishCheck(room);
 }
-function botTurn(room, player, rng) {
+function botTurn(room, player, rng, now) {
   if (player.eliminated || room.status !== 'running') return;
   if (room.difficulty === 'easy' && room.tick % 2 !== 0) return;
   let owned = land(room, player), b = structures(room, player);
@@ -149,6 +153,7 @@ function botTurn(room, player, rng) {
   if (weakest.army < 80 && player.army > 350 && rng() < 0.45) {
     reinforce(room, player, weakest.id, Math.min(120 - weakest.army, Math.floor(player.army / 4)));
   }
+  if (now < room.captureReadyAt) return;
   const power = strength(room, player);
   const candidates = room.territories.filter(t => t.owner !== player.id && Math.ceil((t.army + 35) / power) < player.army * 0.7);
   if (!candidates.length) return;
@@ -203,7 +208,7 @@ export class GameService {
     const room = {
       code, name: roomName, mode, difficulty: level, status: 'lobby', hostId: host.player.id,
       players: [host.player], territories: world(), winnerId: null, version: 1, tick: 0,
-      nextTickAt: now + TICK_MS, lastActiveAt: now, log: [], logId: 0,
+      nextTickAt: now + TICK_MS, lastActiveAt: now, captureReadyAt: 0, log: [], logId: 0,
     };
     for (let i = 0; i < botCount; i++) this.addBot(room);
     log(room, `${name} created the room.`);
@@ -245,7 +250,7 @@ export class GameService {
           const bots = room.players.filter(p => p.isAI && !p.eliminated);
           // Rotate AI order so the same bot does not always get the first move.
           const shift = bots.length ? room.tick % bots.length : 0;
-          for (const p of [...bots.slice(shift), ...bots.slice(0, shift)]) botTurn(room, p, this.rng);
+          for (const p of [...bots.slice(shift), ...bots.slice(0, shift)]) botTurn(room, p, this.rng, now);
           finishCheck(room);
         }
       }
@@ -273,7 +278,7 @@ export class GameService {
   }
   start(room) {
     check(room.players.length >= 2, 'Add an AI player or wait for a friend before starting.');
-    room.territories = world(); room.tick = 0; room.winnerId = null;
+    room.territories = world(); room.tick = 0; room.winnerId = null; room.captureReadyAt = 0;
     const reserved = new Set(room.players.filter(p => p.startId !== null).map(p => p.startId));
     const assigned = [];
     for (const p of room.players) {
@@ -317,7 +322,7 @@ export class GameService {
         check(bot, 'AI player not found.'); room.players = room.players.filter(p => p !== bot); log(room, `${bot.name} left.`); break;
       }
       case 'start': hostOnly(); lobbyOnly(); this.start(room); break;
-      case 'attack': attack(room, player, data.target, data.amount); break;
+      case 'attack': attack(room, player, data.target, data.amount, now); break;
       case 'build': build(room, player, data.target, data.building); break;
       case 'upgrade': upgrade(room, player); break;
       case 'reinforce': reinforce(room, player, data.target, data.amount); break;
@@ -327,7 +332,7 @@ export class GameService {
         hostOnly(); check(room.status === 'finished', 'Finish this match before starting a rematch.');
         room.players = room.players.filter(p => !p.left);
         for (const p of room.players) { p.eliminated = false; p.army = 0; p.baseLevel = 0; }
-        room.status = 'lobby'; room.territories = world(); room.winnerId = null; room.tick = 0;
+        room.status = 'lobby'; room.territories = world(); room.winnerId = null; room.tick = 0; room.captureReadyAt = 0;
         log(room, 'Rematch lobby opened. Choose countries, then start.');
         if (room.mode === 'solo') this.start(room);
         break;
@@ -358,6 +363,7 @@ export class GameService {
       code: room.code, name: room.name, mode: room.mode, difficulty: room.difficulty,
       status: room.status, hostId: room.hostId, yourId: viewer.id, winnerId: room.winnerId,
       version: room.version, tick: room.tick,
+      captureCooldown: Math.max(0, Math.ceil((room.captureReadyAt - now) / 1000)),
       players: room.players.map(p => {
         const buildings = structures(room, p);
         return {

@@ -12,7 +12,7 @@ const BUILDINGS = {
 };
 const canvas = $('world'), ctx = canvas.getContext('2d');
 const W = 1000, H = 600;
-let config = null, session = null, state = null, selected = null;
+let config = null, session = null, state = null, selected = null, missileMode = null;
 let pollTimer = null, toastTimer = null, homeBusy = false, commandBusy = false, online = true, failures = 0, booting = false;
 let worldGeoJSON = null;
 
@@ -36,7 +36,7 @@ function readSession() {
   } catch { return null; }
 }
 function clearSession(message = '') {
-  clearTimeout(pollTimer); session = null; state = null; selected = null; failures = 0; online = true;
+  clearTimeout(pollTimer); session = null; state = null; selected = null; missileMode = null; failures = 0; online = true;
   try { sessionStorage.removeItem(SESSION_KEY); } catch { /* Private browsing can disable storage. */ }
   history.replaceState(null, '', location.pathname); showScreen('home'); updateHomeButtons();
   if (message) toast(message, true);
@@ -219,6 +219,7 @@ function renderGame(me) {
 function renderCommands(me) {
   const t = state.territories[selected], own = t?.owner === me.id;
   const active = state.status === 'running' && !me.eliminated && !commandBusy && online;
+  if (me.missileCooldown > 0) missileMode = null;
   const info = $('selectedInfo'); info.replaceChildren();
   if (t) {
     const owner = state.players.find(p => p.id === t.owner);
@@ -228,8 +229,8 @@ function renderCommands(me) {
     info.append(ownerLine, el('span', `Garrison: ${t.army.toLocaleString()} soldiers`));
     if (t.buildings.length) info.append(el('span', `Buildings: ${t.buildings.map(b => BUILDINGS[b][0]).join(', ')}`));
   }
-  $('attack').textContent = own ? 'Reinforce' : 'Attack';
-  $('attack').disabled = !active || !t || me.reserve < 1;
+  $('attack').textContent = own ? 'Reinforce' : state.captureCooldown > 0 ? `Attack in ${state.captureCooldown}s` : 'Attack';
+  $('attack').disabled = !active || !t || me.reserve < 1 || (!own && state.captureCooldown > 0);
   $('withdraw').hidden = !own;
   $('withdraw').disabled = !active || !own || t.army <= 1;
   for (const button of $('buildings').children) {
@@ -241,9 +242,17 @@ function renderCommands(me) {
   const upgradeCost = 250 * (me.baseLevel + 1);
   $('upgrade').textContent = me.baseLevel >= 5 ? 'Army base: maximum level' : `Upgrade to level ${me.baseLevel + 1} / ${upgradeCost.toLocaleString()}`;
   $('upgrade').disabled = !active || me.baseLevel >= 5 || !me.buildings.base || me.reserve < upgradeCost;
-  $('bomb').disabled = !active || !t || !me.buildings.missile || me.reserve < 300 || me.missileCooldown > 0;
-  $('nuclear').disabled = !active || !t || !me.buildings.missile || me.reserve < 800 || me.missileCooldown > 0;
-  $('missileHint').textContent = me.missileCooldown > 0 ? `Launcher cooldown: ${me.missileCooldown}s.` : 'Requires a launcher. Bombs weaken garrisons; soldiers capture territory.';
+  $('bomb').disabled = !active || !me.buildings.missile || me.reserve < 300 || me.missileCooldown > 0;
+  $('nuclear').disabled = !active || !me.buildings.missile || me.reserve < 800 || me.missileCooldown > 0;
+  $('bomb').textContent = missileMode === false ? 'Bomb armed / 300' : 'Bomb / 300';
+  $('nuclear').textContent = missileMode === true ? 'Nuclear armed / 800' : 'Nuclear / 800';
+  $('bomb').setAttribute('aria-pressed', String(missileMode === false));
+  $('nuclear').setAttribute('aria-pressed', String(missileMode === true));
+  $('missileHint').textContent = me.missileCooldown > 0
+    ? `Launcher cooldown: ${me.missileCooldown}s.`
+    : missileMode !== null
+      ? `Select an occupied enemy country to neutralize with the ${missileMode ? 'nuclear strike' : 'bomb'}. Click the armed button again to cancel.`
+      : `Requires a launcher. Choose a bomb, then select an occupied enemy country. ${state.captureCooldown > 0 ? `Next territory attack in ${state.captureCooldown}s.` : ''}`;
 }
 function renderScoreboard(me) {
   const players = [...state.players].sort((a, b) => b.land - a.land || b.reserve - a.reserve);
@@ -278,12 +287,15 @@ function traceRing(ring) {
   ctx.closePath();
 }
 function drawWorldCountries() {
-  ctx.fillStyle = '#738c78';
   ctx.strokeStyle = '#b6c5ac';
   ctx.lineWidth = 0.7;
   for (const feature of worldGeoJSON.features) {
     const geometry = feature.geometry;
     if (!geometry) continue;
+    const name = feature.properties?.name;
+    const territory = state.territories.find(t => t.name === name || (t.name === 'United States' && name === 'United States of America'));
+    const owner = state.players.find(p => p.id === territory?.owner);
+    ctx.fillStyle = owner?.color ?? '#738c78';
     ctx.beginPath();
     if (geometry.type === 'Polygon') {
       for (const ring of geometry.coordinates) traceRing(ring);
@@ -348,6 +360,14 @@ function chooseTerritory(id) {
   if (!state || !state.territories[id]) return;
   selected = id; $('territorySelect').value = String(id);
   const me = state.players.find(p => p.id === state.yourId); renderCommands(me); draw();
+}
+function chooseMissileTarget(id) {
+  const nuclear = missileMode;
+  if (nuclear === null) return;
+  chooseTerritory(id);
+  missileMode = null;
+  renderCommands(state.players.find(p => p.id === state.yourId));
+  command('missile', { target: id, nuclear });
 }
 function nearest(x, y) {
   let best = null, distance = Infinity;
@@ -418,7 +438,11 @@ for (const id of ['copyLobbyInvite', 'copyGameInvite']) $(id).addEventListener('
 for (const id of ['leaveLobby', 'leaveGame']) $(id).addEventListener('click', leaveRoom);
 for (const id of ['homeHelp', 'gameHelp']) $(id).addEventListener('click', () => { if (!$('helpDialog').open) $('helpDialog').showModal(); });
 $('closeHelp').addEventListener('click', () => $('helpDialog').close());
-$('territorySelect').addEventListener('change', () => chooseTerritory(Number($('territorySelect').value)));
+$('territorySelect').addEventListener('change', () => {
+  const id = Number($('territorySelect').value);
+  if (missileMode !== null) chooseMissileTarget(id);
+  else chooseTerritory(id);
+});
 $('homeTerritory').addEventListener('click', () => {
   const owned = state?.territories.filter(t => t.owner === state.yourId) ?? [];
   if (!owned.length) { toast('You have no territories remaining.'); return; }
@@ -426,7 +450,8 @@ $('homeTerritory').addEventListener('click', () => {
 });
 canvas.addEventListener('click', event => {
   const rect = canvas.getBoundingClientRect(); const t = nearest((event.clientX - rect.left) * W / rect.width, (event.clientY - rect.top) * H / rect.height);
-  if (t) chooseTerritory(t.id);
+  if (t && missileMode !== null) chooseMissileTarget(t.id);
+  else if (t) chooseTerritory(t.id);
 });
 $('attack').addEventListener('click', () => {
   const amount = armyAmount(); if (amount === null || selected === null || !state) return;
@@ -435,8 +460,10 @@ $('attack').addEventListener('click', () => {
 $('withdraw').addEventListener('click', () => { const amount = armyAmount(); if (amount !== null) command('withdraw', { target: selected, amount }); });
 $('buildings').addEventListener('click', event => { const button = event.target.closest('button[data-build]'); if (button && !button.disabled) command('build', { target: selected, building: button.dataset.build }); });
 $('upgrade').addEventListener('click', () => command('upgrade'));
-$('bomb').addEventListener('click', () => command('missile', { target: selected, nuclear: false }));
-$('nuclear').addEventListener('click', () => command('missile', { target: selected, nuclear: true }));
+for (const [id, nuclear] of [['bomb', false], ['nuclear', true]]) $(id).addEventListener('click', () => {
+  missileMode = missileMode === nuclear ? null : nuclear;
+  renderCommands(state.players.find(p => p.id === state.yourId));
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden && session) schedulePoll(100); });
 try { $('commanderName').value = localStorage.getItem('world-conqueror-name') || `Commander ${Math.floor(100 + Math.random() * 900)}`; } catch { /* The default name still works. */ }
 boot(); 

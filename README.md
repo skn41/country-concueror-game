@@ -52,7 +52,7 @@ For a solo match, enter a commander name, choose a starting country or automatic
 
 For friends, select **Create friend room**, copy the invite link, and wait for friends to join with distinct commander names. Add/remove AI as desired. The host selects **Start match** after everyone is present. Games are free-for-all, not cooperative teams. New human players cannot join after the match starts.
 
-Select a map dot or use the territory dropdown. Enemy/neutral territory offers **Attack**; your own offers **Reinforce**, **Withdraw**, and construction. The briefing in the game lists all costs and mechanics.
+Select a map dot or use the territory dropdown. Enemy/neutral territory offers **Attack**; your own offers **Reinforce**, **Withdraw**, and construction. After any commander captures a country, all commanders wait 2 seconds before the next territory attack. Choose **Bomb** or **Nuclear**, then select an occupied enemy country to make it neutral and available for anyone to claim. The briefing in the game lists all costs and mechanics.
 
 ## Rules and deliberate changes from the prototype
 
@@ -64,7 +64,8 @@ The old demonstration did not have opposing AI moves, a shared server, consisten
 - Training costs 150; base 300; city 250; factory 350; port 200; warship 400; launcher 500. All costs are reserve soldiers, as in the prototype's abstract resource system.
 - Base upgrade levels 1-5 cost 250, 500, 750, 1,000, and 1,250 and give attack multipliers 2, 4, 6, 8, and 10 while you own a base. A local port is required for a warship. Each warship adds 0.1 to the multiplier, capped at five warships.
 - Attack strength must exceed the garrison to capture a territory. Survivors become its garrison; they are not also retained in reserves. Reinforcements and withdrawals explicitly move soldiers between these pools.
-- Bombs cost 300, inflict up to 200 garrison damage in a 40-pixel radius, and spare your territories. Nuclear strikes cost 800 and inflict up to 600 damage in a 90-pixel radius. Both require a launcher and share a 15-second cooldown. Unlike the prototype's unlimited instant captures, missiles do not transfer ownership; troops must capture land.
+- Bombs cost 300 and nuclear strikes cost 800. Both require a launcher and share a 15-second cooldown. Selecting a missile and then an occupied enemy country makes only that country neutral with no defenders; nearby territories are unaffected. Any commander can then claim the country with troops.
+- Successful captures start a shared 2-second delay before any commander can make the next territory attack. Reinforcements, construction, and missiles are not blocked by this delay.
 - Attacks can target any territory; this remains an abstract strategy map, not a geographic movement simulation.
 - The last surviving commander wins; neutral territories need not all be occupied. A defeated player can watch the remaining match.
 - AI pays the same prices and receives the same income. Easy AI acts every second tick. Normal and hard AI act every tick; hard AI favors rival attacks and higher base upgrades. No language model or paid inference is involved.
