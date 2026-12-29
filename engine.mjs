@@ -363,7 +363,7 @@ export class GameService {
       code: room.code, name: room.name, mode: room.mode, difficulty: room.difficulty,
       status: room.status, hostId: room.hostId, yourId: viewer.id, winnerId: room.winnerId,
       version: room.version, tick: room.tick,
-      captureCooldown: Math.max(0, Math.ceil((room.captureReadyAt - now) / 1000)),
+      captureCooldownMs: Math.max(0, room.captureReadyAt - now),
       players: room.players.map(p => {
         const buildings = structures(room, p);
         return {

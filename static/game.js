@@ -12,7 +12,7 @@ const BUILDINGS = {
 };
 const canvas = $('world'), ctx = canvas.getContext('2d');
 const W = 1000, H = 600;
-let config = null, session = null, state = null, selected = null, missileMode = null;
+let config = null, session = null, state = null, selected = null, missileMode = null, captureReadyAtLocal = 0, captureTimer = null;
 let pollTimer = null, toastTimer = null, homeBusy = false, commandBusy = false, online = true, failures = 0, booting = false;
 let worldGeoJSON = null;
 
@@ -36,7 +36,7 @@ function readSession() {
   } catch { return null; }
 }
 function clearSession(message = '') {
-  clearTimeout(pollTimer); session = null; state = null; selected = null; missileMode = null; failures = 0; online = true;
+  clearTimeout(pollTimer); clearTimeout(captureTimer); session = null; state = null; selected = null; missileMode = null; captureReadyAtLocal = 0; failures = 0; online = true;
   try { sessionStorage.removeItem(SESSION_KEY); } catch { /* Private browsing can disable storage. */ }
   history.replaceState(null, '', location.pathname); showScreen('home'); updateHomeButtons();
   if (message) toast(message, true);
@@ -103,13 +103,20 @@ function applyState(next) {
   if (state && next.version < state.version) return;
   if (state?.status === 'lobby' && next.status === 'running') selected = null;
   state = next;
+  clearTimeout(captureTimer);
+  captureReadyAtLocal = performance.now() + next.captureCooldownMs;
+  if (next.captureCooldownMs > 0) {
+    captureTimer = setTimeout(() => {
+      if (state && session) render();
+    }, next.captureCooldownMs);
+  }
   if (selected === null) selected = state.territories.find(t => t.owner === state.yourId)?.id ?? 0;
   render();
 }
 function schedulePoll(delay) {
   clearTimeout(pollTimer);
   if (!session) return;
-  const wait = delay ?? (document.hidden ? 6000 : state?.status === 'lobby' ? 3000 : 2000);
+  const wait = delay ?? (document.hidden ? 6000 : state?.status === 'lobby' ? 3000 : state?.captureCooldownMs > 0 ? 500 : 1000);
   pollTimer = setTimeout(poll, wait);
 }
 async function poll() {
@@ -219,6 +226,8 @@ function renderGame(me) {
 function renderCommands(me) {
   const t = state.territories[selected], own = t?.owner === me.id;
   const active = state.status === 'running' && !me.eliminated && !commandBusy && online;
+  const captureCooldownMs = Math.max(0, captureReadyAtLocal - performance.now());
+  const captureWait = `${(Math.ceil(captureCooldownMs / 100) / 10).toFixed(1)}s`;
   if (me.missileCooldown > 0) missileMode = null;
   const info = $('selectedInfo'); info.replaceChildren();
   if (t) {
@@ -229,8 +238,8 @@ function renderCommands(me) {
     info.append(ownerLine, el('span', `Garrison: ${t.army.toLocaleString()} soldiers`));
     if (t.buildings.length) info.append(el('span', `Buildings: ${t.buildings.map(b => BUILDINGS[b][0]).join(', ')}`));
   }
-  $('attack').textContent = own ? 'Reinforce' : state.captureCooldown > 0 ? `Attack in ${state.captureCooldown}s` : 'Attack';
-  $('attack').disabled = !active || !t || me.reserve < 1 || (!own && state.captureCooldown > 0);
+  $('attack').textContent = own ? 'Reinforce' : captureCooldownMs > 0 ? `Attack in ${captureWait}` : 'Attack';
+  $('attack').disabled = !active || !t || me.reserve < 1 || (!own && captureCooldownMs > 0);
   $('withdraw').hidden = !own;
   $('withdraw').disabled = !active || !own || t.army <= 1;
   for (const button of $('buildings').children) {
@@ -252,7 +261,7 @@ function renderCommands(me) {
     ? `Launcher cooldown: ${me.missileCooldown}s.`
     : missileMode !== null
       ? `Select an occupied enemy country to neutralize with the ${missileMode ? 'nuclear strike' : 'bomb'}. Click the armed button again to cancel.`
-      : `Requires a launcher. Choose a bomb, then select an occupied enemy country. ${state.captureCooldown > 0 ? `Next territory attack in ${state.captureCooldown}s.` : ''}`;
+      : `Requires a launcher. Choose a bomb, then select an occupied enemy country. ${captureCooldownMs > 0 ? `Next territory attack in ${captureWait}.` : ''}`;
 }
 function renderScoreboard(me) {
   const players = [...state.players].sort((a, b) => b.land - a.land || b.reserve - a.reserve);

@@ -31,7 +31,7 @@ test('successful captures impose a shared two-second delay on all commanders', (
   );
   now += 1;
   action(service, host.code, guest.token, 'attack', { target: 3, amount: 100 });
-  assert.equal(service.state(host.code, host.token).state.captureCooldown, 2);
+  assert.equal(service.state(host.code, host.token).state.captureCooldownMs, 2000);
 });
 
 test('missile targeting neutralizes only the selected enemy country', () => {
