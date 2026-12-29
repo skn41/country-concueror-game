@@ -60,6 +60,7 @@ export function createApplication(options = {}) {
     ['/', [readFileSync(new URL('templates/index.html', ROOT)), 'text/html; charset=utf-8']],
     ['/static/style.css', [readFileSync(new URL('static/style.css', ROOT)), 'text/css; charset=utf-8']],
     ['/static/game.js', [readFileSync(new URL('static/game.js', ROOT)), 'text/javascript; charset=utf-8']],
+    ['/static/world-countries.geojson', [readFileSync(new URL('static/world-countries.geojson', ROOT)), 'application/geo+json; charset=utf-8']],
   ]);
   let creationAt = Date.now(), creations = 0;
   const server = http.createServer({ maxHeaderSize: 16_384, requestTimeout: 15_000, headersTimeout: 10_000, keepAliveTimeout: 5000 }, async (req, res) => {

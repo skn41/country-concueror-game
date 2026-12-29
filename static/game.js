@@ -14,6 +14,7 @@ const canvas = $('world'), ctx = canvas.getContext('2d');
 const W = 1000, H = 600;
 let config = null, session = null, state = null, selected = null;
 let pollTimer = null, toastTimer = null, homeBusy = false, commandBusy = false, online = true, failures = 0, booting = false;
+let worldGeoJSON = null;
 
 function toast(message, error = false) {
   const el = $('toast'); el.textContent = message; el.className = `toast${error ? ' error' : ''}`; el.hidden = false;
@@ -261,6 +262,39 @@ function renderLog() {
   }));
   container.scrollTop = previous;
 }
+function projectLongitude(longitude) {
+  return (longitude + 180) / 360 * W;
+}
+function projectLatitude(latitude) {
+  return (90 - latitude) / 180 * H;
+}
+function traceRing(ring) {
+  if (!ring.length) return;
+  ring.forEach(([longitude, latitude], index) => {
+    const x = projectLongitude(longitude), y = projectLatitude(latitude);
+    if (index === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.closePath();
+}
+function drawWorldCountries() {
+  ctx.fillStyle = '#738c78';
+  ctx.strokeStyle = '#b6c5ac';
+  ctx.lineWidth = 0.7;
+  for (const feature of worldGeoJSON.features) {
+    const geometry = feature.geometry;
+    if (!geometry) continue;
+    ctx.beginPath();
+    if (geometry.type === 'Polygon') {
+      for (const ring of geometry.coordinates) traceRing(ring);
+    } else if (geometry.type === 'MultiPolygon') {
+      for (const polygon of geometry.coordinates)
+        for (const ring of polygon) traceRing(ring);
+    }
+    ctx.fill('evenodd');
+    ctx.stroke();
+  }
+}
 function draw() {
   if (!state || !ctx) return;
   ctx.clearRect(0, 0, W, H); ctx.fillStyle = '#1b3542'; ctx.fillRect(0, 0, W, H);
@@ -268,11 +302,15 @@ function draw() {
   ctx.strokeStyle = '#31505d'; ctx.lineWidth = 1;
   for (let x = 0; x <= W; x += 100) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
   for (let y = 0; y <= H; y += 100) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-  // simplified continent silhouettes
-  ctx.fillStyle = '#d8bd55'; ctx.globalAlpha = .22;
-  const blobs = [[[75,75],[270,70],[300,170],[240,260],[140,250],[70,170]],[[260,275],[350,310],[385,430],[340,555],[290,450]],[[425,70],[590,60],[635,170],[570,275],[455,245],[405,150]],[[520,270],[650,260],[660,420],[590,520],[520,410]],[[620,80],[900,90],[965,230],[880,310],[710,270],[630,190]],[[800,340],[950,350],[980,510],[900,550],[820,470]]];
-  for (const poly of blobs) { ctx.beginPath(); poly.forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.closePath(); ctx.fill(); }
-  ctx.globalAlpha = 1;
+  // Natural Earth country boundaries provide recognizable continent and island shapes.
+  if (worldGeoJSON) drawWorldCountries();
+  else {
+    ctx.fillStyle = '#d8bd55'; ctx.globalAlpha = .22;
+    ctx.fillRect(75, 70, 230, 190); ctx.fillRect(265, 290, 110, 250);
+    ctx.fillRect(420, 65, 220, 210); ctx.fillRect(520, 275, 140, 240);
+    ctx.fillRect(620, 80, 350, 225); ctx.fillRect(800, 340, 170, 210);
+    ctx.globalAlpha = 1;
+  }
   // world is neutral yellow at start; territories are selectable dots
   for (const t of state.territories) {
     const owner = state.players.find(p => p.id === t.owner), color = owner?.color ?? '#f4d35e';
@@ -327,6 +365,14 @@ async function boot() {
   $('bootStatus').hidden = false; $('bootStatus').className = 'notice'; $('bootStatus').textContent = 'Connecting to the game server...';
   try {
     config = await api('/api/config'); countryOptions($('homeCountry')); countryOptions($('lobbyCountry')); initBuildings();
+    try {
+      const mapResponse = await fetch('/static/world-countries.geojson', { cache: 'force-cache' });
+      if (!mapResponse.ok) throw new Error('World map could not be loaded.');
+      worldGeoJSON = await mapResponse.json();
+      if (state) draw();
+    } catch (error) {
+      console.warn(error.message);
+    }
     const saved = readSession(), invited = new URLSearchParams(location.search).get('room')?.toUpperCase();
     if (invited) $('joinCode').value = invited;
     if (saved && (!invited || invited === saved.code)) {
