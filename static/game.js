@@ -298,10 +298,10 @@ function drawWorldCountries() {
 function draw() {
   if (!state || !ctx) return;
   ctx.clearRect(0, 0, W, H); ctx.fillStyle = '#1b3542'; ctx.fillRect(0, 0, W, H);
-  // subtle latitude/longitude grid
-  ctx.strokeStyle = '#31505d'; ctx.lineWidth = 1;
-  for (let x = 0; x <= W; x += 100) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
-  for (let y = 0; y <= H; y += 100) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  // Subtle 40-pixel grid and square markers add a pixel-world feel without sacrificing geography.
+  ctx.strokeStyle = '#29434a'; ctx.lineWidth = 1;
+  for (let x = 0; x <= W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y <= H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
   // Natural Earth country boundaries provide recognizable continent and island shapes.
   if (worldGeoJSON) drawWorldCountries();
   else {
@@ -311,20 +311,36 @@ function draw() {
     ctx.fillRect(620, 80, 350, 225); ctx.fillRect(800, 340, 170, 210);
     ctx.globalAlpha = 1;
   }
-  // world is neutral yellow at start; territories are selectable dots
   for (const t of state.territories) {
     const owner = state.players.find(p => p.id === t.owner), color = owner?.color ?? '#f4d35e';
-    if (t.owner === state.yourId) { ctx.beginPath(); ctx.arc(t.x, t.y, 11, 0, Math.PI * 2); ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke(); }
-    ctx.beginPath(); ctx.arc(t.x, t.y, t.owner ? 7 : 5, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
-    if (t.id === selected) { ctx.beginPath(); ctx.arc(t.x, t.y, 15, 0, Math.PI * 2); ctx.strokeStyle = 'white'; ctx.lineWidth = 2; ctx.stroke(); }
-    const labelX = t.x > 915 ? t.x - 9 : t.x + 9;
-    ctx.textAlign = t.x > 915 ? 'right' : 'left';
-    ctx.font = '11px system-ui'; ctx.fillStyle = '#f5f7f8'; ctx.fillText(t.name, labelX, t.y - 8);
-    ctx.font = '10px system-ui'; ctx.fillStyle = color; ctx.fillText(t.army.toLocaleString(), labelX, t.y + 12);
-  }
-  // placed buildings as small icons
-  for (const t of state.territories.filter(t => t.buildings.length)) {
-    ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#f4d35e'; ctx.fillText(`+${t.buildings.length}`, t.x, t.y + 25);
+    const size = t.owner ? 12 : 9;
+    ctx.fillStyle = color; ctx.fillRect(t.x - size / 2, t.y - size / 2, size, size);
+    ctx.strokeStyle = '#101820'; ctx.lineWidth = 2; ctx.strokeRect(t.x - size / 2, t.y - size / 2, size, size);
+    if (t.id === selected) {
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(t.x - 10, t.y - 10, 20, 20);
+    }
+    const showLabel = t.owner === state.yourId || t.id === selected;
+    if (showLabel) {
+      const alignRight = t.x > W - 170;
+      const labelX = t.x + (alignRight ? -10 : 10);
+      const nameY = t.y - 7;
+      ctx.font = '11px system-ui'; ctx.textAlign = alignRight ? 'right' : 'left';
+      const nameWidth = ctx.measureText(t.name).width;
+      const nameLeft = alignRight ? labelX - nameWidth - 4 : labelX - 4;
+      ctx.fillStyle = '#101820'; ctx.fillRect(nameLeft, nameY - 10, nameWidth + 8, 14);
+      ctx.fillStyle = '#f5f7f8'; ctx.fillText(t.name, labelX, nameY);
+      const count = t.army.toLocaleString();
+      ctx.font = 'bold 10px ui-monospace, monospace';
+      const countWidth = ctx.measureText(count).width;
+      const countLeft = alignRight ? labelX - countWidth - 16 : labelX - 4;
+      ctx.fillStyle = '#101820'; ctx.fillRect(countLeft, nameY + 4, countWidth + 20, 15);
+      ctx.fillStyle = color; ctx.fillRect(alignRight ? labelX - 13 : labelX, nameY + 8, 5, 5);
+      ctx.fillStyle = color; ctx.fillText(count, alignRight ? labelX - 8 : labelX + 8, nameY + 15);
+      if (t.buildings.length) {
+        ctx.font = 'bold 10px ui-monospace, monospace'; ctx.textAlign = 'center';
+        ctx.fillStyle = '#f4d35e'; ctx.fillText(`+${t.buildings.length}`, t.x, t.y + 25);
+      }
+    }
   }
   ctx.textAlign = 'left';
 }
