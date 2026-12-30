@@ -12,7 +12,7 @@ const BUILDINGS = {
 };
 const canvas = $('world'), ctx = canvas.getContext('2d');
 const W = 1000, H = 600;
-let config = null, session = null, state = null, selected = null, missileMode = null, captureReadyAtLocal = 0, captureTimer = null;
+let config = null, session = null, state = null, selected = null, missileMode = null;
 let pollTimer = null, toastTimer = null, homeBusy = false, commandBusy = false, online = true, failures = 0, booting = false;
 let worldGeoJSON = null;
 
@@ -36,7 +36,7 @@ function readSession() {
   } catch { return null; }
 }
 function clearSession(message = '') {
-  clearTimeout(pollTimer); clearTimeout(captureTimer); session = null; state = null; selected = null; missileMode = null; captureReadyAtLocal = 0; failures = 0; online = true;
+  clearTimeout(pollTimer); session = null; state = null; selected = null; missileMode = null; failures = 0; online = true;
   try { sessionStorage.removeItem(SESSION_KEY); } catch { /* Private browsing can disable storage. */ }
   history.replaceState(null, '', location.pathname); showScreen('home'); updateHomeButtons();
   if (message) toast(message, true);
@@ -103,20 +103,13 @@ function applyState(next) {
   if (state && next.version < state.version) return;
   if (state?.status === 'lobby' && next.status === 'running') selected = null;
   state = next;
-  clearTimeout(captureTimer);
-  captureReadyAtLocal = performance.now() + next.captureCooldownMs;
-  if (next.captureCooldownMs > 0) {
-    captureTimer = setTimeout(() => {
-      if (state && session) render();
-    }, next.captureCooldownMs);
-  }
   if (selected === null) selected = state.territories.find(t => t.owner === state.yourId)?.id ?? 0;
   render();
 }
 function schedulePoll(delay) {
   clearTimeout(pollTimer);
   if (!session) return;
-  const wait = delay ?? (document.hidden ? 6000 : state?.status === 'lobby' ? 3000 : state?.captureCooldownMs > 0 ? 500 : 1000);
+  const wait = delay ?? (document.hidden ? 6000 : state?.status === 'lobby' ? 3000 : 1000);
   pollTimer = setTimeout(poll, wait);
 }
 async function poll() {
@@ -226,9 +219,6 @@ function renderGame(me) {
 function renderCommands(me) {
   const t = state.territories[selected], own = t?.owner === me.id;
   const active = state.status === 'running' && !me.eliminated && !commandBusy && online;
-  const captureCooldownMs = Math.max(0, captureReadyAtLocal - performance.now());
-  const captureWait = `${(Math.ceil(captureCooldownMs / 100) / 10).toFixed(1)}s`;
-  if (me.missileCooldown > 0) missileMode = null;
   const info = $('selectedInfo'); info.replaceChildren();
   if (t) {
     const owner = state.players.find(p => p.id === t.owner);
@@ -238,8 +228,8 @@ function renderCommands(me) {
     info.append(ownerLine, el('span', `Garrison: ${t.army.toLocaleString()} soldiers`));
     if (t.buildings.length) info.append(el('span', `Buildings: ${t.buildings.map(b => BUILDINGS[b][0]).join(', ')}`));
   }
-  $('attack').textContent = own ? 'Reinforce' : captureCooldownMs > 0 ? `Attack in ${captureWait}` : 'Attack';
-  $('attack').disabled = !active || !t || me.reserve < 1 || (!own && captureCooldownMs > 0);
+  $('attack').textContent = own ? 'Reinforce' : 'Attack';
+  $('attack').disabled = !active || !t || me.reserve < 1;
   $('withdraw').hidden = !own;
   $('withdraw').disabled = !active || !own || t.army <= 1;
   for (const button of $('buildings').children) {
@@ -251,17 +241,15 @@ function renderCommands(me) {
   const upgradeCost = 250 * (me.baseLevel + 1);
   $('upgrade').textContent = me.baseLevel >= 5 ? 'Army base: maximum level' : `Upgrade to level ${me.baseLevel + 1} / ${upgradeCost.toLocaleString()}`;
   $('upgrade').disabled = !active || me.baseLevel >= 5 || !me.buildings.base || me.reserve < upgradeCost;
-  $('bomb').disabled = !active || !me.buildings.missile || me.reserve < 300 || me.missileCooldown > 0;
-  $('nuclear').disabled = !active || !me.buildings.missile || me.reserve < 800 || me.missileCooldown > 0;
+  $('bomb').disabled = !active || !me.buildings.missile || me.reserve < 300;
+  $('nuclear').disabled = !active || !me.buildings.missile || me.reserve < 800;
   $('bomb').textContent = missileMode === false ? 'Bomb armed / 300' : 'Bomb / 300';
   $('nuclear').textContent = missileMode === true ? 'Nuclear armed / 800' : 'Nuclear / 800';
   $('bomb').setAttribute('aria-pressed', String(missileMode === false));
   $('nuclear').setAttribute('aria-pressed', String(missileMode === true));
-  $('missileHint').textContent = me.missileCooldown > 0
-    ? `Launcher cooldown: ${me.missileCooldown}s.`
-    : missileMode !== null
-      ? `Select an occupied enemy country to neutralize with the ${missileMode ? 'nuclear strike' : 'bomb'}. Click the armed button again to cancel.`
-      : `Requires a launcher. Choose a bomb, then select an occupied enemy country. ${captureCooldownMs > 0 ? `Next territory attack in ${captureWait}.` : ''}`;
+  $('missileHint').textContent = missileMode !== null
+    ? `Select an occupied enemy country to neutralize with the ${missileMode ? 'nuclear strike' : 'bomb'}. Click the armed button again to cancel.`
+    : 'Requires a launcher. Choose a bomb, then select an occupied enemy country.';
 }
 function renderScoreboard(me) {
   const players = [...state.players].sort((a, b) => b.land - a.land || b.reserve - a.reserve);
