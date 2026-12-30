@@ -11,7 +11,7 @@ function action(service, code, token, name, payload = {}) {
   });
 }
 
-test('successful captures impose a shared two-second delay on all commanders', () => {
+test('successful captures do not delay later attacks', () => {
   let now = 100_000;
   const service = new GameService({ clock: () => now, rng: () => 0 });
   const host = service.create({ mode: 'friends', bots: 0, country: 0, name: 'Host' });
@@ -20,18 +20,8 @@ test('successful captures impose a shared two-second delay on all commanders', (
   action(service, host.code, host.token, 'start');
 
   action(service, host.code, host.token, 'attack', { target: 2, amount: 100 });
-  assert.throws(
-    () => action(service, host.code, guest.token, 'attack', { target: 3, amount: 100 }),
-    /territory was just occupied/,
-  );
-  now += 1999;
-  assert.throws(
-    () => action(service, host.code, guest.token, 'attack', { target: 3, amount: 100 }),
-    /territory was just occupied/,
-  );
-  now += 1;
   action(service, host.code, guest.token, 'attack', { target: 3, amount: 100 });
-  assert.equal(service.state(host.code, host.token).state.captureCooldownMs, 2000);
+  assert.equal(service.state(host.code, host.token).state.status, 'running');
 });
 
 test('missile targeting neutralizes only the selected enemy country', () => {
