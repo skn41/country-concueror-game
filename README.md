@@ -54,6 +54,10 @@ For friends, select **Create friend room**, copy the invite link, and wait for f
 
 Select a map dot or use the territory dropdown. Enemy/neutral territory offers **Attack**; your own offers **Reinforce**, **Withdraw**, and construction. After any commander captures a country, all commanders wait 2 seconds before the next territory attack. Choose **Bomb** or **Nuclear**, then select an occupied enemy country to make it neutral and available for anyone to claim. The briefing in the game lists all costs and mechanics.
 
+## Current rules
+
+Neighbor-only attacks (plus port sea routes), marching armies, continent bonuses, two buildings per country, forts, air defense, random events, AI personalities and domination victory (25 countries for 60 s). These override any older rules below.
+
 ## Rules and deliberate changes from the prototype
 
 The old demonstration did not have opposing AI moves, a shared server, consistent reserve/garrison accounting, or a working end condition. This version adds those and makes the following balancing changes explicit:

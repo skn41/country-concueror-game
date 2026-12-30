@@ -4,13 +4,27 @@ export const TICK_MS = 3000;
 export const MAX_PLAYERS = 8;
 export const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
 export const MAX_ARMY = 10_000_000;
-export const COSTS = Object.freeze({ training: 150, base: 300, city: 250, factory: 350, port: 200, ship: 400, missile: 500 });
+export const COSTS = Object.freeze({ training: 150, base: 300, city: 250, factory: 350, port: 200, ship: 400, missile: 500, fort: 250, shield: 350 });
 const COLORS = ['#6ccf91', '#ff8585', '#6cbfff', '#c7a0ff', '#ffb86b', '#79dfdc', '#f08bc4', '#d9e883'];
 const BOT_NAMES = ['Atlas', 'Nova', 'Orion', 'Vega', 'Titan', 'Comet', 'Phoenix'];
 const NAMES = ['Canada','United States','Mexico','Brazil','Argentina','United Kingdom','France','Germany','Spain','Italy','Norway','Russia','Turkey','Egypt','Nigeria','South Africa','India','China','Japan','South Korea','Indonesia','Australia','New Zealand','Saudi Arabia','Iran','Pakistan','Thailand','Vietnam','Kenya','Morocco','Sweden','Poland','Ukraine','Peru','Chile','Colombia','Cuba','Iceland','Greece','Mongolia'];
 // Country capitals projected onto the equirectangular 1000x600 world map.
 const COORDS = [[289.7,148.6],[286,170.3],[224.6,235.2],[367,352.6],[337.8,415.3],[499.6,128.3],[506.5,137.1],[537.2,124.9],[489.7,165.3],[534.7,160.3],[529.9,100.3],[604.5,114.1],[591.3,166.9],[586.8,199.9],[520.8,269.8],[578.4,385.8],[714.5,204.6],[823.4,167],[888,181],[852.7,174.8],[796.8,320.7],[914.2,417.6],[985.5,437.6],[629.7,217.6],[642.7,181],[702.9,187.7],[779.2,254.1],[794,229.9],[602.3,304.3],[481,186.6],[550.2,102.2],[558.4,125.9],[584.8,131.8],[286,340.2],[303.7,411.5],[294.2,284.3],[271.2,223],[439,86.2],[565.9,173.4],[797,140.4]];
-export const COUNTRIES = NAMES.map((name, id) => Object.freeze({ id, name, x: COORDS[id][0], y: COORDS[id][1] }));
+const dist = (a, b) => Math.hypot(Math.min(Math.abs(a.x - b.x), 1000 - Math.abs(a.x - b.x)), a.y - b.y);
+const CONTINENTS = { 'North America': [[0,1,2,36], 40], 'South America': [[3,4,33,34,35], 60], Europe: [[5,6,7,8,9,10,30,31,32,37,38], 120], Asia: [[11,12,16,17,18,19,20,23,24,25,26,27,39], 150], Africa: [[13,14,15,28,29], 60], Oceania: [[21,22], 25] };
+const points = COORDS.map(([x, y]) => ({ x, y }));
+const near = points.map(() => new Set());
+const link = (a, b) => { near[a].add(b); near[b].add(a); };
+points.forEach((p, i) => points.map((q, j) => j).filter(j => j !== i).sort((a, b) => dist(p, points[a]) - dist(p, points[b])).slice(0, 3).forEach(j => link(i, j)));
+// Join any isolated clusters so every country can be reached over land.
+for (const seen = new Set([0]); seen.size < 40;) {
+  for (const i of seen) for (const j of near[i]) seen.add(j);
+  if (seen.size === 40) break;
+  let best;
+  for (const i of seen) for (let j = 0; j < 40; j++) if (!seen.has(j) && (!best || dist(points[i], points[j]) < best[0])) best = [dist(points[i], points[j]), i, j];
+  if (best) { link(best[1], best[2]); seen.add(best[2]); }
+}
+export const COUNTRIES = NAMES.map((name, id) => Object.freeze({ id, name, ...points[id], near: [...near[id]] }));
 export const CONFIG = Object.freeze({ countries: COUNTRIES, costs: COSTS, maxPlayers: MAX_PLAYERS, tickMs: TICK_MS, maxArmy: MAX_ARMY });
 
 export class GameError extends Error {
@@ -23,7 +37,7 @@ function integer(value, min, max, label) {
 }
 function text(value, max, label, fallback) {
   check(value === undefined || typeof value === 'string', `${label} must be text.`);
-  const result = (value ?? fallback ?? '').replace(/[^@-^_\u007f]/g, '').trim();
+  const result = (value ?? fallback ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
   check(result.length > 0 && result.length <= max, `${label} must be 1-${max} characters.`);
   return result;
 }
@@ -39,11 +53,13 @@ function structures(room, player) {
 }
 function strength(room, player) {
   const b = structures(room, player);
-  return (b.base ? Math.max(1, player.baseLevel * 2) : 1) + Math.min(b.ship, 5) * 0.1;
+  return 1 + (b.base ? Math.max(1, player.baseLevel) * 0.2 : 0) + Math.min(b.ship, 5) * 0.1;
 }
 function income(room, player) {
   const b = structures(room, player);
-  return land(room, player).length * 20 + b.training * 100 + b.city * 25 + b.factory * 50 + b.port * 15;
+  const owned = new Set(land(room, player).map(t => t.id));
+  const bonus = Object.values(CONTINENTS).reduce((sum, [ids, value]) => sum + (ids.every(i => owned.has(i)) ? value : 0), 0);
+  return owned.size * 20 + b.training * 40 + b.city * 30 + b.factory * 60 + b.port * 20 + bonus;
 }
 function log(room, message) {
   room.log.unshift({ id: ++room.logId, tick: room.tick, message });
@@ -66,23 +82,56 @@ function finishCheck(room) {
     log(room, alive.length ? `${alive[0].name} wins the world!` : 'The match ended without a winner.');
   }
 }
+function source(room, player, t) {
+  return land(room, player).filter(o => o.near.includes(t.id) || (o.buildings.includes('port') && dist(o, t) < 300)).sort((a, b) => dist(a, t) - dist(b, t))[0];
+}
 function attack(room, player, territoryId, amount) {
   alivePlayer(room, player);
   const t = target(room, territoryId);
   check(t.owner !== player.id, 'Use Reinforce for your own territory.');
   integer(amount, 1, MAX_ARMY, 'Soldiers');
   check(amount <= player.army, 'You cannot send more soldiers than you have in reserve.');
-  const power = strength(room, player), damage = Math.floor(amount * power), defense = t.army;
+  const from = source(room, player, t);
+  check(from, 'Out of reach. Attack a neighbor, or build a port for sea routes.');
+  check(!(t.hot > room.tick), 'That country is still irradiated.');
   player.army -= amount;
-  if (damage > defense) {
-    t.owner = player.id;
-    t.army = Math.max(1, amount - Math.ceil(defense / power));
-    log(room, `${player.name} captured ${t.name} with ${t.army} survivors.`);
-  } else {
-    t.army -= damage;
-    log(room, `${player.name}'s attack on ${t.name} failed. Defense: ${t.army}.`);
+  room.marches.push({ kind: 'army', owner: player.id, from: from.id, to: t.id, amount, power: strength(room, player), at: room.tick + (dist(from, t) > 150 ? 2 : 1) });
+}
+function arrive(room, m) {
+  const p = room.players.find(x => x.id === m.owner), t = room.territories[m.to];
+  if (!p || p.eliminated || p.left) return;
+  const foe = room.players.find(x => x.id === t.owner);
+  if (m.kind !== 'army') {
+    if (t.owner === null || t.owner === p.id) return;
+    if (t.buildings.includes('shield')) { t.buildings.splice(t.buildings.indexOf('shield'), 1); log(room, `Air defense over ${t.name} stopped a missile!`); }
+    else if (m.kind === 'bomb') { t.army = Math.ceil(t.army / 2); log(room, `${p.name} bombed ${t.name}: half the garrison is gone.`); }
+    else if (land(room, foe).length > 1) { t.owner = null; t.army = 0; t.hot = room.tick + 10; foe.grudge = p.id; log(room, `${p.name} nuked ${t.name}! It is unusable for 30 seconds.`); }
+    return;
   }
-  finishCheck(room);
+  if (t.owner === p.id) { t.army += m.amount; return; }
+  if (t.hot > room.tick) { p.army += m.amount; return; }
+  const wall = t.buildings.includes('fort') ? 1.5 : 1, damage = Math.floor(m.amount * m.power), defense = Math.ceil(t.army * wall);
+  if (foe) foe.grudge = p.id;
+  if (damage > defense) {
+    t.owner = p.id; t.army = Math.max(1, m.amount - Math.ceil(defense / m.power));
+    log(room, `${p.name} captured ${t.name} with ${t.army} survivors.`);
+  } else { t.army = Math.max(0, t.army - Math.floor(damage / wall)); log(room, `${p.name}'s attack on ${t.name} failed.`); }
+}
+function worldTurn(room, rng) {
+  const due = room.marches.filter(m => m.at <= room.tick);
+  room.marches = room.marches.filter(m => m.at > room.tick);
+  for (const m of due) { arrive(room, m); finishCheck(room); }
+  if (room.status !== 'running') return;
+  if (room.tick % 20 === 0) {
+    const alive = room.players.filter(p => !p.eliminated && !p.left), p = alive[Math.floor(rng() * alive.length)], kind = Math.floor(rng() * 3);
+    if (kind === 0) { p.army += 300; log(room, `OIL BOOM: ${p.name} gains 300 reserves.`); }
+    else if (kind === 1) { const own = land(room, p), t = own[Math.floor(rng() * own.length)]; t.army = Math.ceil(t.army / 2); log(room, `REBELLION in ${t.name}: its garrison is halved.`); }
+    else { for (const t of room.territories) if (t.owner) t.army = Math.ceil(t.army * 0.8); log(room, 'PANDEMIC: every garrison loses 20%.'); }
+  }
+  const leader = room.players.find(p => !p.eliminated && land(room, p).length >= 25);
+  if (!leader) room.claim = null;
+  else if (room.claim?.id !== leader.id) { room.claim = { id: leader.id, at: room.tick + 20 }; log(room, `${leader.name} holds 25 countries. Stop them within 60 seconds!`); }
+  else if (room.tick >= room.claim.at) { room.status = 'finished'; room.winnerId = leader.id; log(room, `${leader.name} wins by domination!`); }
 }
 function build(room, player, territoryId, type) {
   alivePlayer(room, player);
@@ -91,6 +140,7 @@ function build(room, player, territoryId, type) {
   check(t.owner === player.id, 'Select one of your own territories to build.');
   check(!t.buildings.includes(type), 'This territory already has that building.');
   if (type === 'ship') check(t.buildings.includes('port'), 'Build a port in this territory first.');
+  check(t.buildings.length < 2, 'Only two buildings fit in one country.');
   spend(player, COSTS[type]); t.buildings.push(type);
   log(room, `${player.name} built ${type} in ${t.name}.`);
 }
@@ -119,48 +169,34 @@ function missile(room, player, territoryId, nuclear) {
   alivePlayer(room, player);
   check(typeof nuclear === 'boolean', 'Choose a bomb type.');
   check(structures(room, player).missile > 0, 'Build a missile launcher first.');
+  check(!(player.cooldown > room.tick), 'Launchers are reloading.');
   const t = target(room, territoryId);
-  check(t.owner !== null && t.owner !== player.id, 'Choose an occupied enemy territory to neutralize.');
+  check(t.owner !== null && t.owner !== player.id, 'Choose an occupied enemy territory.');
+  const foe = room.players.find(p => p.id === t.owner);
+  check(!nuclear || land(room, foe).length > 1, 'You cannot nuke a commander\'s last country.');
   spend(player, nuclear ? 800 : 300);
-  const formerOwner = room.players.find(p => p.id === t.owner);
-  t.owner = null;
-  t.army = 0;
-  log(room, `${player.name} launched a ${nuclear ? 'nuclear strike' : 'bomb'} on ${t.name}; it is now neutral and can be claimed.`);
-  if (formerOwner) finishCheck(room);
+  player.cooldown = room.tick + 5;
+  room.marches.push({ kind: nuclear ? 'nuke' : 'bomb', owner: player.id, from: land(room, player)[0].id, to: t.id, at: room.tick + 2 });
+  log(room, `WARNING: ${player.name} launched a ${nuclear ? 'nuclear strike' : 'bomb'} at ${t.name}!`);
 }
-function botTurn(room, player, rng, now) {
+function botTurn(room, player, rng) {
   if (player.eliminated || room.status !== 'running') return;
   if (room.difficulty === 'easy' && room.tick % 2 !== 0) return;
-  let owned = land(room, player), b = structures(room, player);
-  const emptyTraining = owned.find(t => !t.buildings.includes('training'));
-  if (emptyTraining && b.training < 4 && player.army >= 240) {
-    build(room, player, emptyTraining.id, 'training');
-  } else if (!b.base && player.army > 650) {
-    build(room, player, owned[0].id, 'base');
-  } else if (b.base && player.baseLevel < (room.difficulty === 'hard' ? 5 : 3) && player.army > 250 * (player.baseLevel + 1) + 450) {
-    upgrade(room, player);
-  } else if (player.army > 1200) {
-    const city = owned.find(t => !t.buildings.includes('city'));
-    if (city) build(room, player, city.id, 'city');
-  }
-  // Bots pay the same costs and use the same combat functions as human players.
-  owned = land(room, player);
-  const weakest = owned.reduce((a, t) => t.army < a.army ? t : a, owned[0]);
-  if (weakest.army < 80 && player.army > 350 && rng() < 0.45) {
-    reinforce(room, player, weakest.id, Math.min(120 - weakest.army, Math.floor(player.army / 4)));
-  }
+  const owned = land(room, player), has = structures(room, player), style = ['aggressive', 'defensive', 'vengeful'][COLORS.indexOf(player.color) % 3];
+  const plan = style === 'defensive' ? ['factory', 'fort', 'shield', 'city', 'training'] : ['base', 'factory', 'training', 'port', 'missile', 'city', 'ship'];
+  const type = plan.find(k => has[k] < (k === 'factory' || k === 'city' ? 4 : 1));
+  const site = type && owned.find(t => t.buildings.length < 2 && !t.buildings.includes(type) && (type !== 'ship' || t.buildings.includes('port')));
+  if (site && player.army > COSTS[type] + 200) build(room, player, site.id, type);
+  else if (has.base && player.baseLevel < (room.difficulty === 'hard' ? 5 : 3) && player.army > 250 * (player.baseLevel + 1) + 500) upgrade(room, player);
+  const enemies = room.territories.filter(t => t.owner && t.owner !== player.id);
+  if (has.missile && enemies.length && !(player.cooldown > room.tick) && player.army > 900) missile(room, player, enemies.sort((a, b) => b.army - a.army)[0].id, false);
   const power = strength(room, player);
-  const candidates = room.territories.filter(t => t.owner !== player.id && Math.ceil((t.army + 35) / power) < player.army * 0.7);
-  if (!candidates.length) return;
-  const score = t => {
-    const distance = Math.min(...owned.map(o => Math.hypot(o.x - t.x, o.y - t.y)));
-    const enemyBias = t.owner === null ? 0 : (room.difficulty === 'hard' ? -55 : 35);
-    return t.army / power + distance * 0.12 + enemyBias;
-  };
-  candidates.sort((a, b2) => score(a) - score(b2));
-  const choice = candidates[Math.floor(rng() * Math.min(3, candidates.length))];
-  const amount = Math.min(player.army, Math.max(65, Math.ceil((choice.army + 45) / power)));
-  attack(room, player, choice.id, amount);
+  const score = t => t.army + (t.owner === null ? 0 : style === 'aggressive' ? -60 : 40) - (style === 'vengeful' && t.owner === player.grudge ? 150 : 0);
+  const options = room.territories.filter(t => t.owner !== player.id && !(t.hot > room.tick) && !room.marches.some(m => m.owner === player.id && m.to === t.id) && source(room, player, t)).sort((a, b) => score(a) - score(b));
+  for (const t of options.slice(0, style === 'aggressive' ? 3 : 2)) {
+    const amount = Math.ceil((t.army * (t.buildings.includes('fort') ? 1.5 : 1) * (1.2 + rng() * 0.5) + 10) / power);
+    if (amount <= player.army) attack(room, player, t.id, amount);
+  }
 }
 function newPlayer(name, isAI, color, now, country = null) {
   const token = isAI ? null : randomBytes(32).toString('base64url');
@@ -203,7 +239,7 @@ export class GameService {
     const room = {
       code, name: roomName, mode, difficulty: level, status: 'lobby', hostId: host.player.id,
       players: [host.player], territories: world(), winnerId: null, version: 1, tick: 0,
-      nextTickAt: now + TICK_MS, lastActiveAt: now, log: [], logId: 0,
+      marches: [], claim: null, nextTickAt: now + TICK_MS, lastActiveAt: now, log: [], logId: 0,
     };
     for (let i = 0; i < botCount; i++) this.addBot(room);
     log(room, `${name} created the room.`);
@@ -242,10 +278,11 @@ export class GameService {
         while (now >= room.nextTickAt && steps++ < 10 && room.status === 'running') {
           room.nextTickAt += TICK_MS; room.tick++; room.version++;
           for (const p of room.players) if (!p.eliminated && !p.left) p.army = Math.min(MAX_ARMY, p.army + income(room, p));
+          worldTurn(room, this.rng);
           const bots = room.players.filter(p => p.isAI && !p.eliminated);
           // Rotate AI order so the same bot does not always get the first move.
           const shift = bots.length ? room.tick % bots.length : 0;
-          for (const p of [...bots.slice(shift), ...bots.slice(0, shift)]) botTurn(room, p, this.rng, now);
+          for (const p of [...bots.slice(shift), ...bots.slice(0, shift)]) botTurn(room, p, this.rng);
           finishCheck(room);
         }
       }
@@ -273,7 +310,8 @@ export class GameService {
   }
   start(room) {
     check(room.players.length >= 2, 'Add an AI player or wait for a friend before starting.');
-    room.territories = world(); room.tick = 0; room.winnerId = null;
+    room.territories = world(); room.tick = 0; room.winnerId = null; room.marches = []; room.claim = null;
+    for (const p of room.players) { p.cooldown = 0; p.grudge = null; }
     const reserved = new Set(room.players.filter(p => p.startId !== null).map(p => p.startId));
     const assigned = [];
     for (const p of room.players) {
@@ -369,6 +407,7 @@ export class GameService {
         };
       }),
       territories: room.territories.map(t => ({ ...t, buildings: [...t.buildings] })),
+      marches: room.marches.map(m => ({ ...m })), claim: room.claim,
       log: room.log.map(e => ({ ...e })),
     };
   }
