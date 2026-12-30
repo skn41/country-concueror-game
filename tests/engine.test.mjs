@@ -11,7 +11,7 @@ function action(service, code, token, name, payload = {}) {
   });
 }
 
-test('successful captures do not delay later attacks', () => {
+test('only neighbors can be attacked and armies march', () => {
   let now = 100_000;
   const service = new GameService({ clock: () => now, rng: () => 0 });
   const host = service.create({ mode: 'friends', bots: 0, country: 0, name: 'Host' });
@@ -19,12 +19,13 @@ test('successful captures do not delay later attacks', () => {
   action(service, host.code, guest.token, 'country', { country: 1 });
   action(service, host.code, host.token, 'start');
 
-  action(service, host.code, host.token, 'attack', { target: 2, amount: 100 });
-  action(service, host.code, guest.token, 'attack', { target: 3, amount: 100 });
-  assert.equal(service.state(host.code, host.token).state.status, 'running');
+  action(service, host.code, host.token, 'attack', { target: service.room(host.code).territories[0].near.find(i => i !== 1), amount: 100 });
+  action(service, host.code, guest.token, 'attack', { target: service.room(host.code).territories[1].near.find(i => i !== 0), amount: 100 });
+  assert.equal(service.room(host.code).marches.length, 2);
+  assert.throws(() => action(service, host.code, host.token, 'attack', { target: 21, amount: 10 }), /Out of reach/);
 });
 
-test('missile targeting neutralizes only the selected enemy country', () => {
+test('missiles warn first and reload before firing again', () => {
   const service = new GameService({ clock: () => 100_000, rng: () => 0 });
   const host = service.create({ mode: 'friends', bots: 1, country: 0, name: 'Host' });
   const guest = service.join(host.code, { name: 'Guest' });
@@ -42,8 +43,8 @@ test('missile targeting neutralizes only the selected enemy country', () => {
 
   action(service, host.code, host.token, 'missile', { target: target.id, nuclear: false });
 
-  assert.equal(target.owner, null);
-  assert.equal(target.army, 0);
-  assert.equal(nearbyNeutral.owner, null);
+  assert.equal(target.army, 100);
+  assert.equal(room.marches.length, 1);
   assert.equal(nearbyNeutral.army, 40);
+  assert.throws(() => action(service, host.code, host.token, 'missile', { target: target.id, nuclear: false }), /reloading/);
 });
