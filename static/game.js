@@ -2,11 +2,13 @@
 const $ = id => document.getElementById(id);
 const SESSION_KEY = 'world-conqueror-session-v1';
 const BUILDINGS = {
-  training: ['Training', '+100 reserves every 3 seconds.'],
+  fort: ['Fort', '+50% defense here.'],
+  shield: ['Air defense', 'Stops one missile.'],
+  training: ['Training', '+40 reserves every 3 seconds.'],
   base: ['Army base', 'Unlocks army upgrades.'],
-  city: ['City', '+25 reserves every 3 seconds.'],
-  factory: ['Factory', '+50 reserves every 3 seconds.'],
-  port: ['Port', '+15 reserves every 3 seconds; required for a warship here.'],
+  city: ['City', '+30 reserves every 3 seconds.'],
+  factory: ['Factory', '+60 reserves every 3 seconds.'],
+  port: ['Port', '+20 reserves every 3 seconds; required for a warship here.'],
   ship: ['Warship', '+0.1 attack multiplier, up to five warships. Requires a local port.'],
   missile: ['Launcher', 'Unlocks bomb and nuclear strikes.'],
 };
@@ -214,7 +216,8 @@ function renderGame(me) {
     select.options[t.id].textContent = `${t.name} / ${owner ? owner.id === me.id ? 'Yours' : owner.name : 'Neutral'} / ${t.army.toLocaleString()}`;
   }
   if (document.activeElement !== select) select.value = String(selected);
-  renderCommands(me); renderScoreboard(me); renderLog(); draw();
+  renderCommands(me); renderScoreboard(me); renderLog(); draw(); feedback();
+  if (state.status === 'finished') banner.textContent += ' Highlights: ' + state.log.filter(e => /eliminated|nuked|domination/.test(e.message)).reverse().map(e => `T${e.tick} ${e.message}`).join(' ');
 }
 function renderCommands(me) {
   const t = state.territories[selected], own = t?.owner === me.id;
@@ -235,7 +238,7 @@ function renderCommands(me) {
   for (const button of $('buildings').children) {
     const type = button.dataset.build, built = t?.buildings.includes(type);
     button.classList.toggle('built', !!built);
-    button.disabled = !active || !own || built || me.reserve < config.costs[type] || (type === 'ship' && !t.buildings.includes('port'));
+    button.disabled = !active || !own || built || t.buildings.length >= 2 || me.reserve < config.costs[type] || (type === 'ship' && !t.buildings.includes('port'));
     button.lastElementChild.textContent = built ? 'Built' : `${config.costs[type]} reserves`;
   }
   const upgradeCost = 250 * (me.baseLevel + 1);
@@ -304,6 +307,32 @@ function drawWorldCountries() {
     ctx.stroke();
   }
 }
+let audio = null, seen = 0, owners = [];
+document.addEventListener('click', () => { audio ??= window.AudioContext ? new AudioContext() : null; });
+function beep(freq) {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain();
+  g.gain.value = 0.05; o.frequency.value = freq; o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + 0.15);
+}
+function feedback() {
+  const top = state.log[0];
+  if (top && top.id !== seen) { seen = top.id; if (/WARNING|captured|OIL|REBEL|PANDEMIC|wins/.test(top.message)) beep(top.message.startsWith('WARNING') ? 180 : 520); }
+  const threat = state.marches.find(m => m.owner !== state.yourId && state.territories[m.to].owner === state.yourId);
+  if (threat) toast(`Under attack: ${state.territories[threat.to].name}!`, true);
+}
+function drawMarches() {
+  for (const m of state.marches) {
+    const a = state.territories[m.from], b = state.territories[m.to];
+    ctx.strokeStyle = m.kind === 'army' ? state.players.find(p => p.id === m.owner)?.color ?? '#fff' : '#ff3030';
+    ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#fff'; ctx.fillText(`${m.amount ?? m.kind} (${Math.max(1, m.at - state.tick) * 3}s)`, (a.x + b.x) / 2, (a.y + b.y) / 2);
+  }
+  for (const t of state.territories) {
+    if (owners[t.id] !== undefined && owners[t.id] !== t.owner) { ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(t.x, t.y, 22, 0, 7); ctx.stroke(); }
+    if (t.id === selected) { ctx.strokeStyle = '#ffffff66'; for (const i of t.near) { const n = state.territories[i]; if (Math.abs(n.x - t.x) < 500) { ctx.beginPath(); ctx.moveTo(t.x, t.y); ctx.lineTo(n.x, n.y); ctx.stroke(); } } }
+  }
+  owners = state.territories.map(t => t.owner);
+}
 function draw() {
   if (!state || !ctx) return;
   ctx.clearRect(0, 0, W, H); ctx.fillStyle = '#1b3542'; ctx.fillRect(0, 0, W, H);
@@ -352,6 +381,7 @@ function draw() {
     }
   }
   ctx.textAlign = 'left';
+  drawMarches();
 }
 function chooseTerritory(id) {
   if (!state || !state.territories[id]) return;
