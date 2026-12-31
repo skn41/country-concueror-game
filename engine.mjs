@@ -181,19 +181,24 @@ function missile(room, player, territoryId, nuclear) {
 }
 function botTurn(room, player, rng) {
   if (player.eliminated || room.status !== 'running') return;
-  if (room.difficulty === 'easy' && room.tick % 2 !== 0) return;
+  const ai = {
+    easy: { every: 4, attacks: 1, maxBase: 1, grace: 40, missiles: false },
+    normal: { every: 2, attacks: 1, maxBase: 2, grace: 20, missiles: false },
+    hard: { every: 1, attacks: 2, maxBase: 4, grace: 0, missiles: true }
+  }[room.difficulty];
+  if (room.tick % ai.every !== 0) return;
   const owned = land(room, player), has = structures(room, player), style = ['aggressive', 'defensive', 'vengeful'][COLORS.indexOf(player.color) % 3];
   const plan = style === 'defensive' ? ['factory', 'fort', 'shield', 'city', 'training'] : ['base', 'factory', 'training', 'port', 'missile', 'city', 'ship'];
   const type = plan.find(k => has[k] < (k === 'factory' || k === 'city' ? 4 : 1));
   const site = type && owned.find(t => t.buildings.length < 2 && !t.buildings.includes(type) && (type !== 'ship' || t.buildings.includes('port')));
   if (site && player.army > COSTS[type] + 200) build(room, player, site.id, type);
-  else if (has.base && player.baseLevel < (room.difficulty === 'hard' ? 5 : 3) && player.army > 250 * (player.baseLevel + 1) + 500) upgrade(room, player);
+  else if (has.base && player.baseLevel < ai.maxBase && player.army > 250 * (player.baseLevel + 1) + 500) upgrade(room, player);
   const enemies = room.territories.filter(t => t.owner && t.owner !== player.id);
-  if (has.missile && enemies.length && !(player.cooldown > room.tick) && player.army > 900) missile(room, player, enemies.sort((a, b) => b.army - a.army)[0].id, false);
+  if (ai.missiles && has.missile && enemies.length && !(player.cooldown > room.tick) && player.army > 900) missile(room, player, enemies.sort((a, b) => b.army - a.army)[0].id, false);
   const power = strength(room, player);
   const score = t => t.army + (t.owner === null ? 0 : style === 'aggressive' ? -60 : 40) - (style === 'vengeful' && t.owner === player.grudge ? 150 : 0);
-  const options = room.territories.filter(t => t.owner !== player.id && !(t.hot > room.tick) && !room.marches.some(m => m.owner === player.id && m.to === t.id) && source(room, player, t)).sort((a, b) => score(a) - score(b));
-  for (const t of options.slice(0, style === 'aggressive' ? 3 : 2)) {
+  const options = room.territories.filter(t => t.owner !== player.id && (room.tick >= ai.grace || !room.players.some(p => p.id === t.owner && !p.isAI)) && !(t.hot > room.tick) && !room.marches.some(m => m.owner === player.id && m.to === t.id) && source(room, player, t)).sort((a, b) => score(a) - score(b));
+  for (const t of options.slice(0, ai.attacks)) {
     const amount = Math.ceil((t.army * (t.buildings.includes('fort') ? 1.5 : 1) * (1.2 + rng() * 0.5) + 10) / power);
     if (amount <= player.army) attack(room, player, t.id, amount);
   }
